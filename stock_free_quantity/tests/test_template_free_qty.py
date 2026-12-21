@@ -1,6 +1,9 @@
 # Copyright 2021 Akretion France (https://www.akretion.com)
 
+from lxml import etree
+
 from odoo.fields import Command
+from odoo.tests import new_test_user
 
 from odoo.addons.base.tests.common import BaseCommon
 
@@ -68,9 +71,52 @@ class TestTemplateFreeQty(BaseCommon):
         for operator, value, expected in (
             (">", 0, self.template_with_variant | self.template_with_no_variant),
             ("=", 0, self.template_with_no_free_qty),
+            ("!=", 0, self.template_with_variant | self.template_with_no_variant),
+            ("!=", 15, self.template_with_variant | self.template_with_no_free_qty),
         ):
             with self.subTest(operator=operator, value=value):
                 found = self.env["product.template"].search(
                     [("id", "in", all_templates.ids), ("free_qty", operator, value)]
                 )
                 self.assertEqual(found, expected)
+
+    def test_reserved_quantity(self):
+        """Reserved stock is on hand but it is not free."""
+        Quant = self.env["stock.quant"]
+        variant = self.template_with_variant.product_variant_ids[0]
+        product = self.template_with_no_variant.product_variant_id
+        Quant._update_reserved_quantity(variant, self.location_stock, 6.0)
+        Quant._update_reserved_quantity(product, self.location_stock, 15.0)
+        templates = self.template_with_variant | self.template_with_no_variant
+        self.assertEqual(templates.mapped("qty_available"), [56.0, 15.0])
+        self.assertEqual(templates.mapped("free_qty"), [50.0, 0.0])
+        for operator, expected in (
+            (">", self.template_with_variant),
+            ("=", self.template_with_no_variant),
+            ("!=", self.template_with_variant),
+        ):
+            with self.subTest(operator=operator):
+                found = self.env["product.template"].search(
+                    [("id", "in", templates.ids), ("free_qty", operator, 0)]
+                )
+                self.assertEqual(found, expected)
+
+    def test_template_list_free_qty_groups(self):
+        """The list column is only visible to stock users, as the on hand one."""
+        view = self.env.ref("product.product_template_tree_view")
+        for groups, expected in (
+            ("base.group_user", 0),
+            ("base.group_user,stock.group_stock_user", 1),
+        ):
+            with self.subTest(groups=groups):
+                user = new_test_user(
+                    self.env, login=f"free_qty_{expected}", groups=groups
+                )
+                Template = self.env["product.template"].with_user(user)
+                arch = etree.fromstring(Template.get_view(view.id, "list")["arch"])
+                for field in ("qty_available", "free_qty"):
+                    self.assertEqual(
+                        len(arch.xpath(f"//field[@name='{field}'][@optional='show']")),
+                        expected,
+                        field,
+                    )
