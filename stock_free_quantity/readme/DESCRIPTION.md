@@ -6,4 +6,5 @@ the sum of its active variants, so archived variants are no longer counted.
 The module keeps the smart buttons, the kanban and template list free
 quantity, shown for storable products only, and adds searching on the template
 free quantity. The free quantity column of the product variant list is no
-longer added, as the core `sale` module already provides it.
+longer added, as the core `sale` module already provides it: that column is
+only available when `sale` is installed.
